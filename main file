@@ -1,0 +1,1284 @@
+
+################################################################
+
+
+library(ShortRead)
+library(Biostrings)
+library(phyloseq)
+library(vegan)
+# library(ecodist)
+library(igraph)
+library(ggplot2)
+# library(bipartite)
+library(reshape2)
+library(ggpubr)
+library(grid)
+library(gridExtra)
+
+
+
+######## prepare dataset
+allF.ps <- phyloseq(otu_table(allF.ps), sample_data(temp.smdf), tax_table(as.matrix(temp.tax)))
+
+allF.ps2 <- tax_glom(allF.ps, "Species", NArm = TRUE)
+
+smdf.addspike <- as.data.frame(sample_data(allF.ps2))
+smdf.addspike$Spike <- as(otu_table(allF.ps2),"matrix")[,1]
+allF.ps2 <- phyloseq(otu_table(allF.ps2), sample_data(smdf.addspike), tax_table(allF.ps2))
+allF.ps2 <- prune_taxa(!(tax_table(allF.ps2)[,"Species"] %in% c("Rhizophagus_irregularis")), allF.ps2)
+
+InEls <- c("Alternaria_alstroemeriae","Apiospora_paraphaeosperma","Aspergillus_fumigatus","Fusarium_arbusti/concentricum","Fusarium_pseudoanthophilum",
+"Microdochium_musae","Neocosmospora_rubicola","Penicillium_citrinum","Penicillium_lanosocoeruleum",
+"Purpureocillium_lilacinum","Sarocladium_agarici","Sarocladium_strictum","Sarocladium_terricola","Talaromyces_rufus")
+
+
+######## Quantitation
+allF.ps2.q <- allF.ps2
+
+smdf.addspike$Qfolds <- 570750/smdf.addspike$Spike
+smdf.addspike$Qfolds*as(otu_table(allF.ps2),"matrix")
+
+otu_table(allF.ps2.q) <- otu_table(smdf.addspike$Qfolds*as(otu_table(allF.ps2),"matrix"), taxa_are_rows=FALSE)
+
+ps.allF <- allF.ps2.q
+ps.allF.log10 <- allF.ps2.q
+otu_table(ps.allF.log10) <- otu_table(log10(as(otu_table(allF.ps2.q),"matrix")), taxa_are_rows=FALSE)
+otu_table(ps.allF.log10)[is.infinite(otu_table(ps.allF.log10))]<-0
+
+
+ps.allF <- prune_taxa(!(tax_table(ps.allF)[,"Species"] %in% c("Peziza_ostracoderma")), ps.allF)
+ps.allF.log10 <- prune_taxa(!(tax_table(ps.allF.log10)[,"Species"] %in% c("Peziza_ostracoderma")), ps.allF.log10)
+
+smdf.addspike$Fusarium_pseudograminearum <- as(otu_table(ps.allF),"matrix")[,2]
+smdf.addspike$logFp <- as(otu_table(ps.allF.log10),"matrix")[,2]
+ps.allF <- prune_taxa(!(tax_table(ps.allF)[,"Species"] %in% c("Fusarium_pseudograminearum")), ps.allF)
+ps.allF.log10 <- prune_taxa(!(tax_table(ps.allF.log10)[,"Species"] %in% c("Fusarium_pseudograminearum")), ps.allF.log10)
+
+
+######## prepare colours
+
+library(RColorBrewer)
+cols.F <- colorRampPalette(brewer.pal(12, "Paired"))
+cols.F(12)
+cols.all <- colorRampPalette(brewer.pal(12, "Paired"))
+plot(rep(1,30),col=(cols.all(30)), pch=19,cex=2)
+
+# remove suffix such as "Fungi_ASV"
+psrm_F_ <- function(inputps)
+{
+    temp.taxdf <- as.data.frame(as(tax_table(inputps),"matrix"))
+    temp.taxdf <- apply(temp.taxdf, 2, function(x) gsub("_F_.*","", x))
+    temp.ps.taxclean <- phyloseq(otu_table(inputps),sample_data(inputps),tax_table(as.matrix(temp.taxdf)))
+    temp.ps.taxclean
+}
+ps.allF.taxclean <- psrm_F_(ps.allF)
+
+
+
+
+############### Figure 1
+# top12 abundant classes
+
+ps.allF.cla <- tax_glom(ps.allF.taxclean, "Class", NArm = FALSE, bad_empty = "NA")
+
+pstopn <- function(inputps, topn)
+	{tempps <- inputps
+	topnls <- names(sort(taxa_sums(tempps),decreasing = TRUE))[1:topn]
+	tempps <- prune_taxa(topnls,tempps)
+	tempps
+	}
+
+ps2stack <- function (inputps, inputlevel, inputlevel.rad)
+	{
+	library(scales)
+	library(reshape2)
+	ps.df <- as.data.frame(as(otu_table(inputps), "matrix"))
+	stack.no <- dim(ps.df)[2]
+	colnames(ps.df) <- tax_table(inputps)[,"Class"]
+	ps.df$Treatment <- rownames(ps.df)
+	psm.df <- melt(ps.df, id.vars = c('Treatment'))
+	stack.gg <- ggplot(psm.df,aes(x = factor(Treatment, levels=inputlevel.rad), y = value, fill = factor(variable, levels=inputlevel))) + 
+		geom_bar(position = "fill",stat = "identity") + 
+		scale_y_continuous(labels = percent_format()) +
+		# scale_fill_manual(values=cols(stack.no)) +
+		theme(axis.text.x = element_text(face="bold", size = 12, angle = 90, hjust = 1, vjust = 1))
+	rm(ps.df, stack.no, psm.df)
+	stack.gg
+	}
+
+ps.allF.cla.top12 <- pstopn(ps.allF.cla, 12)
+sum(taxa_sums(ps.allF.cla.top12))/sum(taxa_sums(ps.allF.cla))
+# 0.9998666
+
+ps.allF.Treat.cla.top12 = merge_samples(ps.allF.cla.top12, "Treatment", fun = sum)
+ps.allF.log10.Treat.cla.top12 <- ps.allF.Treat.cla.top12
+otu_table(ps.allF.log10.Treat.cla.top12) <- otu_table(log10(as(otu_table(ps.allF.Treat.cla.top12),"matrix")), taxa_are_rows=FALSE)
+otu_table(ps.allF.log10.Treat.cla.top12)[is.infinite(otu_table(ps.allF.log10.Treat.cla.top12))]<-0
+
+
+ps.allF.Treat.cla.top12.RA <- transform_sample_counts(ps.allF.Treat.cla.top12, function(x){x / sum(x)})
+ps.allF.log10.Treat.cla.top12.RA <- transform_sample_counts(ps.allF.log10.Treat.cla.top12, function(x){x / sum(x)})
+
+
+treatlv <- c("CK","Patho","DL1","DL2","DL3","DL4")
+class.F <- c("Aphelidiomycetes", "Archaeorhizomycetes", "Dothideomycetes", "Eurotiomycetes", "Laboulbeniomycetes", "Lecanoromycetes", "Leotiomycetes", "Orbiliomycetes", "Pezizomycetes", "Pezizomycotina_cls_Incertae_sedis", "Saccharomycetes", "Sordariomycetes", "Taphrinomycetes", "Ascomycota", "Agaricomycetes", "Agaricostilbomycetes", "Cystobasidiomycetes", "Exobasidiomycetes", "Geminibasidiomycetes", "Malasseziomycetes", "Microbotryomycetes", "Tremellomycetes", "Ustilaginomycetes", "Wallemiomycetes", "Basidiomycota", "Calcarisporiellomycetes", "Chytridiomycetes", "GS13", "Lobulomycetes", "Rhizophydiomycetes", "Spizellomycetes", "Synchytriomycetes", "Chytridiomycota", "Archaeosporomycetes", "Glomeromycetes", "Glomeromycota", "Mortierellomycetes", "Mortierellomycota", "Mucoromycetes", "Umbelopsidomycetes", "Olpidiomycetes", "Rozellomycota", "Rozellomycotina_cls_Incertae_sedis", "Zoopagomycetes", "Fungi", "Others", "Unclassified", "Others and unclassified")
+
+ps2stack(ps.allF.Treat.cla.top12.RA, class.F, treatlv) + scale_fill_manual(values=cols.all(12)) + scale_x_discrete(drop = FALSE)
+ps2stack(ps.allF.log10.Treat.cla.top12.RA, class.F, treatlv) + scale_fill_manual(values=cols.all(12)) + scale_x_discrete(drop = FALSE)
+
+
+# Boxplots for abundance difference of endophytes
+
+df.allF.cla <- data.frame(smdf.addspike$Treatment, rowSums(otu_table(ps.allF.cla)))
+colnames(df.allF.cla) <- c("Treatment","Abundance")
+ggplot(df.allF.cla, aes(x=Treatment, y=Abundance)) + 
+    geom_boxplot(color=cols.all(12)[6], fill=cols.all(12)[5]) + 
+    labs(title="",x="Treatments", y = "Abundance") + 
+    lims(x = factor(treatlv, levels=treatlv)) + coord_cartesian(ylim = c(0, 25000000))
+
+# Multiple group comparisons 
+# Abundance ~ Treatment, data = df.allF.cla
+
+# ANOVA 
+fit.EFAb <- aov(Abundance ~ Treatment, data = df.allF.cla)
+
+shapiro.res.EFAb <- shapiro.test(residuals(fit.EFAb))
+shapiro.res.EFAb
+# 	Shapiro-Wilk normality test
+# data:  residuals(fit.EFAb)
+# W = 0.26633, p-value < 2.2e-16
+
+# reject normality distribution, turn to kruskal.test() + Dunn test
+
+kruskal.res.EFAb <- kruskal.test(Abundance ~ Treatment, data = df.allF.cla)
+kruskal.res.EFAb
+# 	Kruskal-Wallis rank sum test
+# data:  Abundance by Treatment
+# Kruskal-Wallis chi-squared = 18.243, df = 5, p-value = 0.002656
+dunn_test(df.allF.cla, Abundance ~ Treatment, p.adjust.method = "BH")
+#    .y.    group1 group2    n1    n2 statistic       p   p.adj p.adj.signif
+#  * <chr>  <chr>  <chr>  <int> <int>     <dbl>   <dbl>   <dbl> <chr>       
+#  1 Abund… CK     DL1        3    20   -1.09   2.78e-1 0.521   ns          
+#  2 Abund… CK     DL2        3    20   -0.309  7.57e-1 0.811   ns          
+#  3 Abund… CK     DL3        3    20    0.499  6.18e-1 0.713   ns          
+#  4 Abund… CK     DL4        3    20    0.829  4.07e-1 0.586   ns          
+#  5 Abund… CK     Patho      3     3   -0.834  4.04e-1 0.586   ns          
+#  6 Abund… DL1    DL2       20    20    1.52   1.29e-1 0.276   ns          
+#  7 Abund… DL1    DL3       20    20    3.10   1.92e-3 0.0144  *           
+#  8 Abund… DL1    DL4       20    20    3.75   1.78e-4 0.00267 **          
+#  9 Abund… DL1    Patho     20     3   -0.0140 9.89e-1 0.989   ns          
+# 10 Abund… DL2    DL3       20    20    1.58   1.13e-1 0.276   ns          
+# 11 Abund… DL2    DL4       20    20    2.23   2.58e-2 0.129   ns          
+# 12 Abund… DL2    Patho     20     3   -0.790  4.29e-1 0.586   ns          
+# 13 Abund… DL3    DL4       20    20    0.646  5.18e-1 0.648   ns          
+# 14 Abund… DL3    Patho     20     3   -1.60   1.10e-1 0.276   ns          
+# 15 Abund… DL4    Patho     20     3   -1.93   5.38e-2 0.202   ns 
+
+
+# Boxplots for abundance difference of Fp
+
+ggplot(smdf.addspike, aes(x=Treatment, y=logFp)) + 
+    geom_boxplot(color=cols.all(12)[10], fill=cols.all(12)[9]) + 
+    labs(title="",x="Treatments", y = "Abundance") + 
+    lims(x = factor(treatlv, levels=treatlv))
+
+# Multiple group comparisons 
+# logFp ~ Treatment, data = smdf.addspike
+
+# logFp
+smdf.addspike$Treatment <- as.factor(smdf.addspike$Treatment)
+smdf.addspike$logFp <- as.numeric(smdf.addspike$logFp)
+anov.logFp <- as.data.frame(cbind(smdf.addspike$Treatment, smdf.addspike$logFp))
+colnames(anov.logFp) <- c("Treatment", "logFp")
+
+# ANOVA
+fit.lopFp <- aov(logFp ~ Treatment, data = anov.logFp)
+
+shapiro.res.lopFp <- shapiro.test(residuals(fit.lopFp))
+shapiro.res.lopFp
+# Shapiro-Wilk normality test
+# data:  residuals(fit.lopFp)
+# W = 0.89384, p-value = 3.395e-06
+
+# reject normality distribution, turn to kruskal.test() + Dunn test
+
+kruskal.res.lopFp <- kruskal.test(logFp ~ Treatment, data = anov.logFp)
+kruskal.res.lopFp
+# 	Kruskal-Wallis rank sum test
+# data:  logFp by Treatment
+# Kruskal-Wallis chi-squared = 9.692, df = 5, p-value = 0.08445
+
+
+######## Diversity analysis
+
+ps2alphadiv <- function(inputps)
+{
+	tempdf <- as.data.frame(as(otu_table(inputps),"matrix"))
+	tempdivdf <- as.data.frame(sample_data(inputps))
+	tempdivdf$H <- vegan::diversity(tempdf)  
+	tempdivdf$S <- vegan::specnumber(tempdf) 
+	tempdivdf$J <- tempdivdf$H/log(tempdivdf$S)
+	tempdivdf$alpha <- vegan::fisher.alpha(round(1000*tempdf))  
+	tempdivdf$simp <- vegan::diversity(tempdf, "simpson")
+	tempdivdf$invsimp <- vegan::diversity(tempdf, "inv")
+	tempdivdf$unbias.simp <- vegan::rarefy(round(1000*tempdf), 2) - 1
+	tempdivdf
+}
+
+alphadiv.allF.log10 <- ps2alphadiv(ps.allF.log10)
+
+ggarrange(
+ggplot(alphadiv.allF.log10, aes(x=Treatment, y=H)) + 
+    geom_boxplot(color=cols.all(12)[6], fill=cols.all(12)[5]) + 
+    labs(title="",x="Treatments", y = "Shannon index") + 
+    lims(x = factor(treatlv, levels=treatlv)) + coord_cartesian(ylim = c(0, 4)),
+
+ggplot(alphadiv.allF.log10, aes(x=Treatment, y=S)) + 
+    geom_boxplot(color=cols.all(12)[4], fill=cols.all(12)[3]) + 
+    labs(title="",x="Treatments", y = "Species richness") + 
+    lims(x = factor(treatlv, levels=treatlv)) + coord_cartesian(ylim = c(0, 45)),
+
+ggplot(alphadiv.allF.log10, aes(x=Treatment, y=J)) + 
+    geom_boxplot(color=cols.all(12)[10], fill=cols.all(12)[9]) + 
+    labs(title="",x="Treatments", y = "Pielou's evenness") + 
+    lims(x = factor(treatlv, levels=treatlv)) + coord_cartesian(ylim = c(0.95, 1)),
+
+ggplot(alphadiv.allF.log10, aes(x=Treatment, y=simp)) + 
+    geom_boxplot(color=cols.all(12)[8], fill=cols.all(12)[7]) + 
+    labs(title="",x="Treatments", y = "Simpson's index") + 
+    lims(x = factor(treatlv, levels=treatlv)) + coord_cartesian(ylim = c(0.60, 1)),
+ncol = 4, nrow = 1)
+
+
+# Multiple group comparisons 
+
+test.H <- as.data.frame(cbind(alphadiv.allF.log10$Treatment, alphadiv.allF.log10$H))
+colnames(test.H) <- c("Treatment", "H")
+test.S <- as.data.frame(cbind(alphadiv.allF.log10$Treatment, alphadiv.allF.log10$S))
+colnames(test.S) <- c("Treatment", "S")
+test.J <- as.data.frame(cbind(alphadiv.allF.log10$Treatment, alphadiv.allF.log10$J))
+colnames(test.J) <- c("Treatment", "J")
+test.simp <- as.data.frame(cbind(alphadiv.allF.log10$Treatment, alphadiv.allF.log10$simp))
+colnames(test.simp) <- c("Treatment", "simp")
+
+# ANOVA 
+fit.H <- aov(H ~ Treatment, data = test.H)
+fit.S <- aov(S ~ Treatment, data = test.S)
+fit.J <- aov(J ~ Treatment, data = test.J)
+fit.simp <- aov(simp ~ Treatment, data = test.simp)
+
+
+# H ~ Treatment, data = test.H
+
+shapiro.res.H <- shapiro.test(residuals(fit.H))
+shapiro.res.H
+# 	Shapiro-Wilk normality test
+# data:  residuals(fit.H)
+# W = 0.95744, p-value = 0.006396
+
+# reject normality distribution, turn to kruskal.test() + Dunn test
+kruskal.res.H <- kruskal.test(H ~ Treatment, data = test.H)
+kruskal.res.H
+# 	Kruskal-Wallis rank sum test
+# data:  H by Treatment
+# Kruskal-Wallis chi-squared = 35.204, df = 5, p-value = 1.37e-06
+dunn_test(test.H, H ~ Treatment, p.adjust.method = "fdr")
+# # A tibble: 15 × 9
+#    .y.   group1 group2    n1    n2 statistic        p   p.adj p.adj.signif
+#  * <chr> <chr>  <chr>  <int> <int>     <dbl>    <dbl>   <dbl> <chr>       
+#  1 H     CK     DL1        3    20  -0.280    7.79e-1 8.91e-1 ns          
+#  2 H     CK     DL2        3    20   2.23     2.56e-2 9.59e-2 ns          
+#  3 H     CK     DL3        3    20   1.95     5.14e-2 1.11e-1 ns          
+#  4 H     CK     DL4        3    20   1.94     5.18e-2 1.11e-1 ns          
+#  5 H     CK     Patho      3     3   0.213    8.32e-1 8.91e-1 ns          
+#  6 H     DL1    DL2       20    20   4.92     8.65e-7 1.30e-5 ****        
+#  7 H     DL1    DL3       20    20   4.36     1.28e-5 6.61e-5 ****        
+#  8 H     DL1    DL4       20    20   4.36     1.32e-5 6.61e-5 ****        
+#  9 H     DL1    Patho     20     3   0.561    5.75e-1 7.22e-1 ns          
+# 10 H     DL2    DL3       20    20  -0.557    5.77e-1 7.22e-1 ns          
+# 11 H     DL2    DL4       20    20  -0.564    5.73e-1 7.22e-1 ns          
+# 12 H     DL2    Patho     20     3  -1.95     5.09e-2 1.11e-1 ns          
+# 13 H     DL3    DL4       20    20  -0.00633  9.95e-1 9.95e-1 ns          
+# 14 H     DL3    Patho     20     3  -1.67     9.54e-2 1.60e-1 ns          
+# 15 H     DL4    Patho     20     3  -1.66     9.60e-2 1.60e-1 ns          
+# CK    ab
+# Patho ab
+# DL1   a
+# DL2   b
+# DL3   b
+# DL4   b
+
+
+# S ~ Treatment, data = test.S
+
+shapiro.res.S <- shapiro.test(residuals(fit.S))
+shapiro.res.S
+# 	Shapiro-Wilk normality test
+# data:  residuals(fit.S)
+# W = 0.98707, p-value = 0.5522
+
+# accept normality distribution
+
+library(car)
+test.S$S <- as.numeric(test.S$S)
+levene.res.S <- leveneTest(S ~ Treatment, data = test.S)
+levene.res.S
+# Levene's Test for Homogeneity of Variance (center = median)
+#       Df F value Pr(>F)
+# group  5  1.6636  0.153
+#       80  
+# accept variance homogeneity
+
+anova.res.S <- summary(fit.S)
+anova.res.S
+#             Df Sum Sq Mean Sq F value   Pr(>F)    
+# Treatment    5   1984   396.8   13.97 8.22e-10 ***
+# Residuals   80   2272    28.4                     
+# Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+tukey.res.S <- TukeyHSD(fit.S)
+tukey.res.S
+#   Tukey multiple comparisons of means
+#     95% family-wise confidence level
+# Fit: aov(formula = S ~ Treatment, data = test.S)
+# $Treatment
+#                 diff         lwr        upr     p adj
+# DL1-CK     -1.383333 -11.0168311  8.2501644 0.9982857
+# DL2-CK     10.466667   0.8331689 20.1001644 0.0252362
+# DL3-CK      8.166667  -1.4668311 17.8001644 0.1439142
+# DL4-CK      8.566667  -1.0668311 18.2001644 0.1100337
+# Patho-CK   -1.333333 -14.0376140 11.3709473 0.9996250
+# DL2-DL1    11.850000   6.9296533 16.7703467 0.0000000
+# DL3-DL1     9.550000   4.6296533 14.4703467 0.0000032
+# DL4-DL1     9.950000   5.0296533 14.8703467 0.0000012
+# Patho-DL1   0.050000  -9.5834978  9.6834978 1.0000000
+# DL3-DL2    -2.300000  -7.2203467  2.6203467 0.7475836
+# DL4-DL2    -1.900000  -6.8203467  3.0203467 0.8685067
+# Patho-DL2 -11.800000 -21.4334978 -2.1665022 0.0075741
+# DL4-DL3     0.400000  -4.5203467  5.3203467 0.9998931
+# Patho-DL3  -9.500000 -19.1334978  0.1334978 0.0554926
+# Patho-DL4  -9.900000 -19.5334978 -0.2665022 0.0404254
+# CK    bcd
+# Patho bc
+# DL1   b
+# DL2   a
+# DL3   ac
+# DL4   ad
+
+# J ~ Treatment, data = test.J
+
+shapiro.res.J <- shapiro.test(residuals(fit.J))
+shapiro.res.J
+# 	Shapiro-Wilk normality test
+# data:  residuals(fit.J)
+# W = 0.96948, p-value = 0.03939
+# accept normality distribution
+
+library(car)
+test.J$J <- as.numeric(test.J$J)
+levene.res.J <- leveneTest(J ~ Treatment, data = test.J)
+levene.res.J
+# Levene's Test for Homogeneity of Variance (center = median)
+#       Df F value    Pr(>F)    
+# group  5  4.9221 0.0005596 ***
+#       80                      
+# reject variance homogeneity
+
+welch.res.J <- oneway.test(J ~ Treatment, data = test.J, var.equal = FALSE)
+welch.res.J
+# 	One-way analysis of means (not assuming equal variances)
+# data:  J and Treatment
+# F = 50.379, num df = 5.000, denom df = 13.056, p-value = 4.457e-08
+library(rstatix)
+games_howell_test(test.J, J ~ Treatment)
+# # A tibble: 15 × 8
+#    .y.   group1 group2 estimate conf.low conf.high    p.adj p.adj.signif
+#  * <chr> <chr>  <chr>     <dbl>    <dbl>     <dbl>    <dbl> <chr>       
+#  1 J     CK     DL1    -0.00110 -0.00547   0.00326 8.14e- 1 ns          
+#  2 J     CK     DL2    -0.0173  -0.0221   -0.0124  5.16e- 8 ****        
+#  3 J     CK     DL3    -0.0161  -0.0228   -0.00937 3.28e- 6 ****        
+#  4 J     CK     DL4    -0.0183  -0.0235   -0.0131  2.26e- 8 ****        
+#  5 J     CK     Patho  -0.00271 -0.0121    0.00668 6.33e- 1 ns          
+#  6 J     DL1    DL2    -0.0162  -0.0204   -0.0119  2.25e-10 ****        
+#  7 J     DL1    DL3    -0.0150  -0.0214   -0.00854 4.6 e- 6 ****        
+#  8 J     DL1    DL4    -0.0172  -0.0220   -0.0125  8.92e-10 ****        
+#  9 J     DL1    Patho  -0.00160 -0.0119    0.00872 8.79e- 1 ns          
+# 10 J     DL2    DL3     0.00118 -0.00602   0.00838 9.96e- 1 ns          
+# 11 J     DL2    DL4    -0.00107 -0.00688   0.00474 9.93e- 1 ns          
+# 12 J     DL2    Patho   0.0146   0.00673   0.0224  3   e- 3 **          
+# 13 J     DL3    DL4    -0.00225 -0.00970   0.00519 9.41e- 1 ns          
+# 14 J     DL3    Patho   0.0134   0.00504   0.0217  2   e- 3 **          
+# 15 J     DL4    Patho   0.0156   0.00784   0.0234  1   e- 3 ***         
+# CK    a
+# Patho a
+# DL1   a
+# DL2   b
+# DL3   b
+# DL4   b
+
+
+# simp ~ Treatment, data = test.simp
+
+shapiro.res.simp <- shapiro.test(residuals(fit.simp))
+shapiro.res.simp
+# 	Shapiro-Wilk normality test
+# data:  residuals(fit.simp)
+# W = 0.68932, p-value = 3.381e-12
+
+# reject normality distribution, turn to kruskal.test() + Dunn test
+kruskal.res.simp <- kruskal.test(simp ~ Treatment, data = test.simp)
+kruskal.res.simp
+# 	Kruskal-Wallis rank sum test
+# data:  simp by Treatment
+# Kruskal-Wallis chi-squared = 30.89, df = 5, p-value = 9.848e-06
+dunn_test(test.simp, simp ~ Treatment, p.adjust.method = "fdr")
+# # A tibble: 15 × 9
+#    .y.   group1 group2    n1    n2 statistic        p   p.adj p.adj.signif
+#  * <chr> <chr>  <chr>  <int> <int>     <dbl>    <dbl>   <dbl> <chr>       
+#  1 simp  CK     DL1        3    20   -0.329   7.42e-1 8.23e-1 ns          
+#  2 simp  CK     DL2        3    20    2.05    4.08e-2 1.53e-1 ns          
+#  3 simp  CK     DL3        3    20    1.80    7.20e-2 1.97e-1 ns          
+#  4 simp  CK     DL4        3    20    1.76    7.89e-2 1.97e-1 ns          
+#  5 simp  CK     Patho      3     3    0.294   7.69e-1 8.23e-1 ns          
+#  6 simp  DL1    DL2       20    20    4.65    3.35e-6 5.03e-5 ****        
+#  7 simp  DL1    DL3       20    20    4.17    3.09e-5 2.21e-4 ***         
+#  8 simp  DL1    DL4       20    20    4.08    4.42e-5 2.21e-4 ***         
+#  9 simp  DL1    Patho     20     3    0.717   4.73e-1 7.10e-1 ns          
+# 10 simp  DL2    DL3       20    20   -0.481   6.30e-1 7.88e-1 ns          
+# 11 simp  DL2    DL4       20    20   -0.564   5.73e-1 7.81e-1 ns          
+# 12 simp  DL2    Patho     20     3   -1.66    9.75e-2 2.09e-1 ns          
+# 13 simp  DL3    DL4       20    20   -0.0823  9.34e-1 9.34e-1 ns          
+# 14 simp  DL3    Patho     20     3   -1.41    1.58e-1 2.85e-1 ns          
+# 15 simp  DL4    Patho     20     3   -1.37    1.71e-1 2.85e-1 ns          
+# CK    ab
+# Patho ab
+# DL1   a
+# DL2   b
+# DL3   b
+# DL4   b
+
+
+############### NMDS
+
+ps2NMDS <- function(inputps, inputdist)
+	{
+	tempdf <- as.data.frame(as(otu_table(inputps),"matrix"))
+	tempnmds <- vegan::metaMDS(tempdf, distance = inputdist,trace = FALSE)
+	tempnmds
+	}
+
+nmds.allF.log10 <- ps2NMDS(ps.allF.log10, "bray")
+# Stress:     0.2255737  
+
+nmds2plot2 <- function (inputnmds, inputenv)
+	{
+	temp.nmdsplot <- as.data.frame(scores(inputnmds)$sites)
+	temp.nmdsplot$Treatment <- inputenv$Treatment
+	temp.nmdsplot.gg<- ggplot(temp.nmdsplot, aes(x=NMDS1, y=NMDS2, color = Treatment)) + stat_ellipse(aes(x=NMDS1, y=NMDS2, group=Treatment)) + geom_point()
+	rm(temp.nmdsplot)
+	temp.nmdsplot.gg
+	}
+
+nmds2plot2(nmds.allF.log10, smdf.addspike)
+
+# boxplots for NMDS span
+
+nmds.boxplot.allF.log10 <- data.frame(Treatment=smdf.addspike$Treatment, as.data.frame(scores(nmds.allF.log10)$sites))
+
+ggarrange(
+ggplot(nmds.boxplot.allF.log10, aes(x=Treatment, y=NMDS1, color=Treatment, fill=Treatment)) + 
+    geom_boxplot() + 
+    lims(x = factor(treatlv, levels=treatlv)) ,
+ggplot(nmds.boxplot.allF.log10, aes(x=Treatment, y=NMDS2, color=Treatment, fill=Treatment)) + 
+    geom_boxplot() + 
+    lims(x = factor(treatlv, levels=treatlv)) ,
+ncol = 2, nrow = 1)
+
+
+############### Incidence-based Sørensen pair-wise dissimilarities 
+
+library(betapart)
+
+ps.allF.pa <- ps.allF
+otu_table(ps.allF.pa) <-otu_table(decostand(otu_table(ps.allF), method = "pa"), taxa_are_rows=FALSE)
+
+NODF.allF.pa <- nestednodf(as(otu_table(ps.allF.pa),"matrix"), order = TRUE)
+beta.allF.pa <- beta.pair(as(otu_table(ps.allF.pa),"matrix"), index.family = "sorensen")
+
+beta.sne.allF.pa <- as.matrix(beta.allF.pa$beta.sne)
+beta.sim.allF.pa <- as.matrix(beta.allF.pa$beta.sim)
+beta.sor.allF.pa <- as.matrix(beta.allF.pa$beta.sor)
+
+beta.sne.allF.pa.inter <- data.frame(NULL)
+for(i in 1:(length(treatlv)-1))
+{
+    for(j in (i+1):length(treatlv))
+    {
+        temp.df <- data.frame(Treatment = paste(treatlv[i], "vs", treatlv[j], sep = " "), sne = as.vector(beta.sne.allF.pa[smdf.addspike$Treatment == treatlv[i], smdf.addspike$Treatment == treatlv[j]]))
+        beta.sne.allF.pa.inter <- rbind(beta.sne.allF.pa.inter, temp.df)
+    }
+    beta.sne.allF.pa.inter <- rbind(beta.sne.allF.pa.inter, temp.df)
+}
+
+beta.sim.allF.pa.inter <- data.frame(NULL)
+for(i in 1:(length(treatlv)-1))
+{
+    for(j in (i+1):length(treatlv))
+    {
+        temp.df <- data.frame(Treatment = paste(treatlv[i], "vs", treatlv[j], sep = " "), sim = as.vector(beta.sim.allF.pa[smdf.addspike$Treatment == treatlv[i], smdf.addspike$Treatment == treatlv[j]]))
+        beta.sim.allF.pa.inter <- rbind(beta.sim.allF.pa.inter, temp.df)
+    }
+    beta.sim.allF.pa.inter <- rbind(beta.sim.allF.pa.inter, temp.df)
+}
+
+beta.sor.allF.pa.inter <- data.frame(NULL)
+for(i in 1:(length(treatlv)-1))
+{
+    for(j in (i+1):length(treatlv))
+    {
+        temp.df <- data.frame(Treatment = paste(treatlv[i], "vs", treatlv[j], sep = " "), sor = as.vector(beta.sor.allF.pa[smdf.addspike$Treatment == treatlv[i], smdf.addspike$Treatment == treatlv[j]]))
+        beta.sor.allF.pa.inter <- rbind(beta.sor.allF.pa.inter, temp.df)
+    }
+    beta.sor.allF.pa.inter <- rbind(beta.sor.allF.pa.inter, temp.df)
+}
+
+pairlv2 <- unique(beta.sor.allF.pa.inter$Treatment)
+pairlv <- c("CK vs Patho","Patho vs DL1","DL1 vs DL2","DL2 vs DL3","DL3 vs DL4")
+
+ggarrange(
+ggplot(beta.sne.allF.pa.inter[beta.sne.allF.pa.inter$Treatment %in% pairlv,], aes(x=Treatment, y=sne)) + 
+    geom_boxplot(color=cols.all(12)[2], fill=cols.all(12)[1]) + 
+    lims(x = factor(pairlv, levels=pairlv)),
+
+ggplot(beta.sim.allF.pa.inter[beta.sim.allF.pa.inter$Treatment %in% pairlv,], aes(x=Treatment, y=sim)) + 
+    geom_boxplot(color="#B2DF00", fill="#FFFFB3") + 
+    lims(x = factor(pairlv, levels=pairlv)),
+
+ggplot(beta.sor.allF.pa.inter[beta.sor.allF.pa.inter$Treatment %in% pairlv,], aes(x=Treatment, y=sor)) + 
+    geom_boxplot(color="#E7298A", fill="#FCCDE5") + 
+    lims(x = factor(pairlv, levels=pairlv)),
+ncol = 3, nrow = 1)
+
+
+# The below is for comparisons among all pairs, which is not included in the paper.
+# ggarrange(
+# ggplot(beta.sne.allF.pa.inter, aes(x=Treatment, y=sne)) + 
+#     geom_boxplot(color=cols.all(12)[2], fill=cols.all(12)[1]) + 
+#     lims(x = factor(pairlv2, levels=pairlv2)),
+
+# ggplot(beta.sim.allF.pa.inter, aes(x=Treatment, y=sim)) + 
+#     geom_boxplot(color="#B2DF00", fill="#FFFFB3") + 
+#     lims(x = factor(pairlv2, levels=pairlv2)),
+
+# ggplot(beta.sor.allF.pa.inter, aes(x=Treatment, y=sor)) + 
+#     geom_boxplot(color="#E7298A", fill="#FCCDE5") + 
+#     lims(x = factor(pairlv2, levels=pairlv2)),
+# ncol = 1, nrow = 3)
+
+
+
+
+############### Figure 2
+############### growth performance and disease severities among treatments
+############### Disease severity and Fp QA
+summary(lm(smdf.addspike$DisIndex ~ smdf.addspike$logFp))
+
+ggarrange(
+  ggplot(smdf.addspike, aes(x=Treatment, y=Height)) + 
+      geom_boxplot(color=cols.all(12)[4], fill=cols.all(12)[3]) + 
+      labs(title="",x="Treatments", y = "Seedling height") + 
+      lims(x = factor(treatlv, levels=treatlv)) + coord_cartesian(ylim = c(0, 40)),
+  ggplot(smdf.addspike, aes(x=Treatment, y=Biomass)) + 
+      geom_boxplot(color=cols.all(12)[4], fill=cols.all(12)[3]) + 
+      labs(title="",x="Treatments", y = "Seedling fresh weight") + 
+      lims(x = factor(treatlv, levels=treatlv)) + coord_cartesian(ylim = c(0, 2)),
+  ggplot(smdf.addspike, aes(x=Treatment, y=DisIndex)) + 
+      geom_boxplot(color=cols.all(12)[4], fill=cols.all(12)[3]) + 
+      labs(title="",x="Treatments", y = "Disease index") + 
+      lims(x = factor(treatlv, levels=treatlv)) + coord_cartesian(ylim = c(0, 5)),
+  ggplot(data.frame(DisIndex=smdf.addspike$DisIndex,PathoBiomass=smdf.addspike$logFp), aes(x = DisIndex, y = PathoBiomass)) +
+      geom_point() +  # 散点
+      geom_smooth(method = "lm", se = TRUE, level = 0.95, color = "blue") +
+      labs(title="",x="Disease index", y = "Pathogen biomass") + 
+      theme_minimal(),
+ncol = 4, nrow = 1)
+
+
+# Multiple group comparisons 
+
+test.Height <- as.data.frame(cbind(smdf.addspike$Treatment, smdf.addspike$Height))
+colnames(test.Height) <- c("Treatment", "Height")
+test.Biomass <- as.data.frame(cbind(smdf.addspike$Treatment, smdf.addspike$Biomass))
+colnames(test.Biomass) <- c("Treatment", "Biomass")
+test.DisIndex <- as.data.frame(cbind(smdf.addspike$Treatment, smdf.addspike$DisIndex))
+colnames(test.DisIndex) <- c("Treatment", "DisIndex")
+
+# ANOVA 
+fit.Height <- aov(Height ~ Treatment, data = test.Height)
+fit.Biomass <- aov(Biomass ~ Treatment, data = test.Biomass)
+fit.DisIndex <- aov(DisIndex ~ Treatment, data = test.DisIndex)
+
+shapiro.res.Height <- shapiro.test(residuals(fit.Height))
+shapiro.res.Height
+# 	Shapiro-Wilk normality test
+# data:  residuals(fit.Height)
+# W = 0.96915, p-value = 0.03741
+# accept normality distribution
+shapiro.res.Biomass <- shapiro.test(residuals(fit.Biomass))
+shapiro.res.Biomass
+# 	Shapiro-Wilk normality test
+# data:  residuals(fit.Biomass)
+# W = 0.98461, p-value = 0.4008
+# accept normality distribution
+shapiro.res.DisIndex <- shapiro.test(residuals(fit.DisIndex))
+shapiro.res.DisIndex
+# 	Shapiro-Wilk normality test
+# data:  residuals(fit.DisIndex)
+# W = 0.9874, p-value = 0.5745
+# accept normality distribution
+
+library(car)
+test.Height$Height <- as.numeric(test.Height$Height)
+levene.res.Height <- leveneTest(Height ~ Treatment, data = test.Height)
+levene.res.Height
+# Levene's Test for Homogeneity of Variance (center = median)
+#       Df F value Pr(>F)
+# group  5  0.7476 0.5902
+#       80   
+# accept normality distribution
+test.Biomass$Biomass <- as.numeric(test.Biomass$Biomass)
+levene.res.Biomass <- leveneTest(Biomass ~ Treatment, data = test.Biomass)
+levene.res.Biomass
+# Levene's Test for Homogeneity of Variance (center = median)
+#       Df F value Pr(>F)
+# group  5  1.8287 0.1166
+#       80  
+# accept normality distribution
+test.DisIndex$DisIndex <- as.numeric(test.DisIndex$DisIndex)
+levene.res.DisIndex <- leveneTest(DisIndex ~ Treatment, data = test.DisIndex)
+levene.res.DisIndex
+# Levene's Test for Homogeneity of Variance (center = median)
+#       Df F value  Pr(>F)  
+# group  5  2.3543 0.04785 *
+#       80   
+# reject normality distribution, turn to kruskal.test() + Dunn test
+
+anova.res.Height <- summary(fit.Height)
+anova.res.Height
+#             Df Sum Sq Mean Sq F value Pr(>F)    
+# Treatment    5 1506.6  301.33   47.74 <2e-16 ***
+# Residuals   80  504.9    6.31  
+tukey.res.Height <- TukeyHSD(fit.Height)
+tukey.res.Height
+#   Tukey multiple comparisons of means
+#     95% family-wise confidence level
+# Fit: aov(formula = Height ~ Treatment, data = test.Height)
+# $Treatment
+#                  diff         lwr          upr     p adj
+# DL1-CK      8.2355556   3.6938309  12.77728025 0.0000149
+# DL2-CK      5.9288889   1.3871642  10.47061358 0.0035580
+# DL3-CK      8.3638889   3.8221642  12.90561358 0.0000107
+# DL4-CK      8.7655556   4.2238309  13.30728025 0.0000037
+# Patho-CK  -13.0777778 -19.0672269  -7.08832862 0.0000002
+# DL2-DL1    -2.3066667  -4.6263704   0.01303702 0.0521684
+# DL3-DL1     0.1283333  -2.1913704   2.44803702 0.9999841
+# DL4-DL1     0.5300000  -1.7897037   2.84970368 0.9850219
+# Patho-DL1 -21.3133333 -25.8550580 -16.77160864 0.0000000
+# DL3-DL2     2.4350000   0.1152963   4.75470368 0.0339853
+# DL4-DL2     2.8366667   0.5169630   5.15637035 0.0077163
+# Patho-DL2 -19.0066667 -23.5483914 -14.46494197 0.0000000
+# DL4-DL3     0.4016667  -1.9180370   2.72137035 0.9958268
+# Patho-DL3 -21.4416667 -25.9833914 -16.89994197 0.0000000
+# Patho-DL4 -21.8433333 -26.3850580 -17.30160864 0.0000000
+# CK    a
+# Patho b
+# DL1   cd
+# DL2   c
+# DL3   d
+# DL4   d
+
+
+anova.res.Biomass <- summary(fit.Biomass)
+anova.res.Biomass
+#             Df Sum Sq Mean Sq F value   Pr(>F)    
+# Treatment    5  3.160  0.6319   13.53 1.47e-09 ***
+# Residuals   80  3.738  0.0467 
+tukey.res.Biomass <- TukeyHSD(fit.Biomass)
+tukey.res.Biomass
+#   Tukey multiple comparisons of means
+#     95% family-wise confidence level
+# Fit: aov(formula = Biomass ~ Treatment, data = test.Biomass)
+# $Treatment
+#                 diff          lwr         upr     p adj
+# DL1-CK     0.4320850  0.041311002  0.82285900 0.0215161
+# DL2-CK     0.3037800 -0.086993998  0.69455400 0.2186391
+# DL3-CK     0.5075050  0.116731002  0.89827900 0.0037946
+# DL4-CK     0.6055350  0.214761002  0.99630900 0.0002924
+# Patho-CK  -0.2908333 -0.806170821  0.22450415 0.5698007
+# DL2-DL1   -0.1283050 -0.327894351  0.07128435 0.4236726
+# DL3-DL1    0.0754200 -0.124169351  0.27500935 0.8786015
+# DL4-DL1    0.1734500 -0.026139351  0.37303935 0.1256469
+# Patho-DL1 -0.7229183 -1.113692332 -0.33214433 0.0000096
+# DL3-DL2    0.2037250  0.004135649  0.40331435 0.0426645
+# DL4-DL2    0.3017550  0.102165649  0.50134435 0.0004380
+# Patho-DL2 -0.5946133 -0.985387332 -0.20383933 0.0003948
+# DL4-DL3    0.0980300 -0.101559351  0.29761935 0.7062562
+# Patho-DL3 -0.7983383 -1.189112332 -0.40756433 0.0000009
+# Patho-DL4 -0.8963683 -1.287142332 -0.50559433 0.0000000
+# CK    a
+# Patho a
+# DL1   bc
+# DL2   ab
+# DL3   c
+# DL4   c
+
+
+welch.res.DisIndex <- oneway.test(DisIndex ~ Treatment, data = test.DisIndex, var.equal = FALSE)
+welch.res.DisIndex
+
+test.DisIndex.patho <- subset(test.DisIndex, Treatment != "CK") # All CKs are 0, cannot be compared, thus has to be removed
+welch.res.DisIndex.patho <- oneway.test(DisIndex ~ Treatment, data = test.DisIndex.patho, var.equal = FALSE)
+welch.res.DisIndex.patho
+# One-way analysis of means (not assuming equal variances)
+# data:  DisIndex and Treatment
+# F = 41.651, num df = 4.000, denom df = 16.068, p-value = 2.747e-08
+library(rstatix)
+games_howell_test(test.DisIndex, DisIndex ~ Treatment)
+# # A tibble: 15 × 8
+#    .y.     group1 group2 estimate conf.low conf.high    p.adj p.adj.signif
+#  * <chr>   <chr>  <chr>     <dbl>    <dbl>     <dbl>    <dbl> <chr>       
+#  1 DisInd… CK     DL1       2.97     2.52     3.42   1.89e-13 ****        
+#  2 DisInd… CK     DL2       2.68     2.07     3.30   3.21e-10 ****        
+#  3 DisInd… CK     DL3       2.25     1.76     2.74   1.63e-10 ****        
+#  4 DisInd… CK     DL4       1.45     0.983    1.92   9.56e- 8 ****        
+#  5 DisInd… CK     Patho     4.67     3.07     6.26   7   e- 3 **          
+#  6 DisInd… DL1    DL2      -0.283   -1.01     0.443  8.45e- 1 ns          
+#  7 DisInd… DL1    DL3      -0.717   -1.35    -0.0807 1.9 e- 2 *           
+#  8 DisInd… DL1    DL4      -1.52    -2.13    -0.900  1.10e- 7 ****        
+#  9 DisInd… DL1    Patho     1.70     0.646    2.75   7   e- 3 **          
+# 10 DisInd… DL2    DL3      -0.433   -1.18     0.317  5.17e- 1 ns          
+# 11 DisInd… DL2    DL4      -1.23    -1.97    -0.499  1.79e- 4 ***         
+# 12 DisInd… DL2    Patho     1.98     0.961    3.01   1   e- 3 ***         
+# 13 DisInd… DL3    DL4      -0.800   -1.45    -0.154  8   e- 3 **          
+# 14 DisInd… DL3    Patho     2.42     1.38     3.45   1   e- 3 ***         
+# 15 DisInd… DL4    Patho     3.22     2.17     4.26   3.65e- 4 ***   
+# CK    a
+# Patho b
+# DL1   c
+# DL2   cd
+# DL3   d
+# DL4   e
+
+
+
+
+
+############### Disease severity and diversity
+
+summary(lm(smdf.addspike$DisIndex ~ alphadiv.allF.log10$S))
+summary(lm(smdf.addspike$DisIndex ~ alphadiv.allF.log10$H))
+summary(lm(smdf.addspike$DisIndex ~ alphadiv.allF.log10$J))
+summary(lm(smdf.addspike$DisIndex ~ alphadiv.allF.log10$simp))
+
+# color the dots
+treat.levels <- c("CK", "DL4", "DL3", "DL2", "DL1", "Patho")
+treat.cols <- colorRampPalette(c("#1a9850", "#fee08b", "#d73027"))(6)
+names(treat.cols) <- treat.levels
+
+ggarrange(
+  ggplot(data.frame(
+    DisIndex = smdf.addspike$DisIndex,
+    Shannon_Wiener = alphadiv.allF.log10$H,
+    Treatment = factor(smdf.addspike$Treatment, levels = treat.levels)
+  ), aes(x = DisIndex, y = Shannon_Wiener)) +
+    geom_point(aes(color = Treatment)) +
+    scale_color_manual(values = treat.cols) +
+    geom_smooth(method = "lm", se = TRUE, level = 0.95, color = cols.all(12)[6]) +
+    labs(title = "", x = "Disease index", y = "Shannon index") + 
+    theme_minimal(),
+
+  ggplot(data.frame(
+    DisIndex = smdf.addspike$DisIndex,
+    Richness = alphadiv.allF.log10$S,
+    Treatment = factor(smdf.addspike$Treatment, levels = treat.levels)
+  ), aes(x = DisIndex, y = Richness)) +
+    geom_point(aes(color = Treatment)) +
+    scale_color_manual(values = treat.cols) +
+    geom_smooth(method = "lm", se = TRUE, level = 0.95, color = cols.all(12)[4]) +
+    labs(title = "", x = "Disease index", y = "Species richness") + 
+    theme_minimal(),
+
+  ggplot(data.frame(
+    DisIndex = smdf.addspike$DisIndex,
+    Pielou = alphadiv.allF.log10$J,
+    Treatment = factor(smdf.addspike$Treatment, levels = treat.levels)
+  ), aes(x = DisIndex, y = Pielou)) +
+    geom_point(aes(color = Treatment)) +
+    scale_color_manual(values = treat.cols) +
+    geom_smooth(method = "lm", se = TRUE, level = 0.95, color = cols.all(12)[10]) +
+    labs(title = "", x = "Disease index", y = "Pielou's evenness") + 
+    theme_minimal(),
+
+  ggplot(data.frame(
+    DisIndex = smdf.addspike$DisIndex,
+    Simpson = alphadiv.allF.log10$simp,
+    Treatment = factor(smdf.addspike$Treatment, levels = treat.levels)
+  ), aes(x = DisIndex, y = Simpson)) +
+    geom_point(aes(color = Treatment)) +
+    scale_color_manual(values = treat.cols) +
+    geom_smooth(method = "lm", se = TRUE, level = 0.95, color = cols.all(12)[8]) +
+    labs(title = "", x = "Disease index", y = "Simpson's index") + 
+    theme_minimal(),
+
+  ncol = 4, nrow = 1,
+  common.legend = TRUE,
+  legend = "bottom"
+)
+
+
+############### Figure 3
+############### colonization analysis - diversity (Fig. 3a)
+
+InocLs <- data.frame (
+Treatment = c(rep("DL1",20),rep("DL2",20),rep("DL3",20),rep("DL4",20)), 
+Replicate = rep(1:20,4),
+InocLs = I(list(
+"Fusarium_arbusti/concentricum",
+"Fusarium_arbusti/concentricum",
+"Microdochium_musae",
+"Sarocladium_strictum",
+"Fusarium_pseudoanthophilum",
+"Apiospora_paraphaeosperma",
+"Apiospora_chromolaenae",
+"Neocosmospora_rubicola",
+"Penicillium_lanosocoeruleum",
+"Aspergillus_fumigatus",
+"Purpureocillium_lilacinum",
+"Sarocladium_agarici",
+"Fusarium_circinatum",
+"Penicillium_citrinum",
+"Sarocladium_terricola",
+"Mucor_circinelloides",
+"Talaromyces_rufus",
+"Alternaria_alstroemeriae",
+"Myrmecridium_hydei",
+"Apiospora_paraphaeosperma",
+c("Penicillium_lanosocoeruleum","Aspergillus_fumigatus","Sarocladium_terricola"),
+c("Aspergillus_fumigatus","Microdochium_musae","Mucor_circinelloides"),
+c("Fusarium_arbusti/concentricum","Sarocladium_strictum","Alternaria_alstroemeriae"),
+c("Apiospora_chromolaenae","Purpureocillium_lilacinum","Talaromyces_rufus"),
+c("Apiospora_chromolaenae","Penicillium_citrinum","Fusarium_arbusti/concentricum"),
+c("Sarocladium_strictum","Apiospora_paraphaeosperma","Penicillium_citrinum"),
+c("Penicillium_lanosocoeruleum","Fusarium_pseudoanthophilum","Microdochium_musae"),
+c("Penicillium_citrinum","Sarocladium_terricola","Neocosmospora_rubicola"),
+c("Fusarium_arbusti/concentricum","Penicillium_lanosocoeruleum","Mucor_circinelloides"),
+c("Fusarium_pseudoanthophilum","Myrmecridium_hydei","Fusarium_circinatum"),
+c("Myrmecridium_hydei","Penicillium_citrinum","Fusarium_pseudoanthophilum"),
+c("Neocosmospora_rubicola","Aspergillus_fumigatus","Penicillium_citrinum"),
+c("Sarocladium_strictum","Talaromyces_rufus","Penicillium_lanosocoeruleum"),
+c("Apiospora_chromolaenae","Alternaria_alstroemeriae","Sarocladium_agarici"),
+c("Sarocladium_agarici","Penicillium_citrinum","Purpureocillium_lilacinum"),
+c("Apiospora_paraphaeosperma","Sarocladium_strictum","Sarocladium_agarici"),
+c("Sarocladium_agarici","Fusarium_circinatum","Purpureocillium_lilacinum"),
+c("Fusarium_arbusti/concentricum","Mucor_circinelloides","Fusarium_pseudoanthophilum"),
+c("Penicillium_citrinum","Sarocladium_strictum","Myrmecridium_hydei"),
+c("Penicillium_citrinum","Mucor_circinelloides","Sarocladium_terricola"),
+c("Mucor_circinelloides","Fusarium_pseudoanthophilum","Penicillium_citrinum","Microdochium_musae","Apiospora_paraphaeosperma","Apiospora_chromolaenae","Penicillium_lanosocoeruleum","Purpureocillium_lilacinum"),
+c("Fusarium_arbusti/concentricum","Purpureocillium_lilacinum","Fusarium_pseudoanthophilum","Talaromyces_rufus","Alternaria_alstroemeriae","Myrmecridium_hydei","Apiospora_chromolaenae","Sarocladium_agarici"),
+c("Microdochium_musae","Mucor_circinelloides","Penicillium_lanosocoeruleum","Fusarium_circinatum","Aspergillus_fumigatus","Sarocladium_terricola","Purpureocillium_lilacinum","Neocosmospora_rubicola"),
+c("Fusarium_circinatum","Talaromyces_rufus","Penicillium_lanosocoeruleum","Microdochium_musae","Apiospora_chromolaenae","Fusarium_pseudoanthophilum","Sarocladium_strictum","Apiospora_paraphaeosperma"),
+c("Apiospora_chromolaenae","Aspergillus_fumigatus","Fusarium_arbusti/concentricum","Neocosmospora_rubicola","Sarocladium_terricola","Purpureocillium_lilacinum","Fusarium_circinatum","Apiospora_paraphaeosperma"),
+c("Penicillium_citrinum","Mucor_circinelloides","Microdochium_musae","Myrmecridium_hydei","Fusarium_circinatum","Apiospora_paraphaeosperma","Sarocladium_terricola","Penicillium_lanosocoeruleum"),
+c("Apiospora_chromolaenae","Sarocladium_agarici","Fusarium_arbusti/concentricum","Penicillium_lanosocoeruleum","Fusarium_arbusti/concentricum","Sarocladium_strictum","Fusarium_circinatum","Myrmecridium_hydei"),
+c("Fusarium_circinatum","Apiospora_paraphaeosperma","Talaromyces_rufus","Myrmecridium_hydei","Purpureocillium_lilacinum","Fusarium_arbusti/concentricum","Penicillium_lanosocoeruleum","Neocosmospora_rubicola"),
+c("Sarocladium_strictum","Talaromyces_rufus","Fusarium_arbusti/concentricum","Fusarium_arbusti/concentricum","Mucor_circinelloides","Apiospora_paraphaeosperma","Sarocladium_agarici","Sarocladium_terricola"),
+c("Microdochium_musae","Penicillium_lanosocoeruleum","Mucor_circinelloides","Purpureocillium_lilacinum","Apiospora_paraphaeosperma","Apiospora_chromolaenae","Alternaria_alstroemeriae","Neocosmospora_rubicola"),
+c("Alternaria_alstroemeriae","Penicillium_citrinum","Fusarium_circinatum","Aspergillus_fumigatus","Fusarium_arbusti/concentricum","Sarocladium_terricola","Myrmecridium_hydei","Apiospora_paraphaeosperma"),
+c("Fusarium_pseudoanthophilum","Microdochium_musae","Fusarium_circinatum","Apiospora_chromolaenae","Sarocladium_terricola","Fusarium_arbusti/concentricum","Sarocladium_agarici","Talaromyces_rufus"),
+c("Apiospora_chromolaenae","Aspergillus_fumigatus","Neocosmospora_rubicola","Microdochium_musae","Alternaria_alstroemeriae","Mucor_circinelloides","Sarocladium_strictum","Apiospora_paraphaeosperma"),
+c("Myrmecridium_hydei","Talaromyces_rufus","Fusarium_pseudoanthophilum","Neocosmospora_rubicola","Penicillium_lanosocoeruleum","Aspergillus_fumigatus","Sarocladium_agarici","Sarocladium_strictum"),
+c("Aspergillus_fumigatus","Purpureocillium_lilacinum","Apiospora_paraphaeosperma","Fusarium_circinatum","Alternaria_alstroemeriae","Sarocladium_terricola","Mucor_circinelloides","Sarocladium_strictum"),
+c("Apiospora_chromolaenae","Sarocladium_terricola","Microdochium_musae","Apiospora_paraphaeosperma","Sarocladium_strictum","Talaromyces_rufus","Fusarium_arbusti/concentricum","Neocosmospora_rubicola"),
+c("Purpureocillium_lilacinum","Sarocladium_terricola","Alternaria_alstroemeriae","Myrmecridium_hydei","Fusarium_circinatum","Sarocladium_agarici","Penicillium_citrinum","Neocosmospora_rubicola"),
+c("Apiospora_chromolaenae","Penicillium_lanosocoeruleum","Aspergillus_fumigatus","Fusarium_circinatum","Talaromyces_rufus","Apiospora_paraphaeosperma","Fusarium_arbusti/concentricum","Sarocladium_terricola"),
+c("Fusarium_circinatum","Fusarium_arbusti/concentricum","Neocosmospora_rubicola","Fusarium_pseudoanthophilum","Purpureocillium_lilacinum","Aspergillus_fumigatus","Fusarium_arbusti/concentricum","Sarocladium_strictum"),
+c("Fusarium_circinatum","Sarocladium_strictum","Neocosmospora_rubicola","Alternaria_alstroemeriae","Penicillium_lanosocoeruleum","Sarocladium_agarici","Aspergillus_fumigatus","Apiospora_paraphaeosperma"),
+c("Talaromyces_rufus","Purpureocillium_lilacinum","Alternaria_alstroemeriae","Fusarium_pseudoanthophilum","Fusarium_circinatum","Sarocladium_agarici","Microdochium_musae","Myrmecridium_hydei","Apiospora_chromolaenae","Fusarium_arbusti/concentricum","Neocosmospora_rubicola","Apiospora_paraphaeosperma","Fusarium_arbusti/concentricum","Sarocladium_strictum","Aspergillus_fumigatus"),
+c("Fusarium_arbusti/concentricum","Penicillium_lanosocoeruleum","Microdochium_musae","Fusarium_arbusti/concentricum","Apiospora_paraphaeosperma","Fusarium_pseudoanthophilum","Neocosmospora_rubicola","Sarocladium_strictum","Fusarium_circinatum","Sarocladium_agarici","Purpureocillium_lilacinum","Alternaria_alstroemeriae","Talaromyces_rufus","Aspergillus_fumigatus","Apiospora_chromolaenae"),
+c("Purpureocillium_lilacinum","Neocosmospora_rubicola","Apiospora_paraphaeosperma","Penicillium_lanosocoeruleum","Apiospora_chromolaenae","Aspergillus_fumigatus","Sarocladium_agarici","Fusarium_circinatum","Fusarium_arbusti/concentricum","Microdochium_musae","Talaromyces_rufus","Fusarium_arbusti/concentricum","Fusarium_pseudoanthophilum","Alternaria_alstroemeriae","Penicillium_citrinum"),
+c("Apiospora_paraphaeosperma","Fusarium_arbusti/concentricum","Aspergillus_fumigatus","Talaromyces_rufus","Fusarium_arbusti/concentricum","Apiospora_chromolaenae","Sarocladium_agarici","Purpureocillium_lilacinum","Penicillium_citrinum","Penicillium_lanosocoeruleum","Fusarium_pseudoanthophilum","Alternaria_alstroemeriae","Neocosmospora_rubicola","Fusarium_circinatum","Sarocladium_strictum"),
+c("Purpureocillium_lilacinum","Aspergillus_fumigatus","Neocosmospora_rubicola","Fusarium_circinatum","Apiospora_chromolaenae","Apiospora_paraphaeosperma","Microdochium_musae","Talaromyces_rufus","Penicillium_lanosocoeruleum","Sarocladium_agarici","Fusarium_arbusti/concentricum","Sarocladium_strictum","Fusarium_pseudoanthophilum","Fusarium_arbusti/concentricum","Alternaria_alstroemeriae"),
+c("Fusarium_arbusti/concentricum","Purpureocillium_lilacinum","Microdochium_musae","Talaromyces_rufus","Penicillium_lanosocoeruleum","Fusarium_pseudoanthophilum","Apiospora_paraphaeosperma","Sarocladium_strictum","Neocosmospora_rubicola","Aspergillus_fumigatus","Fusarium_arbusti/concentricum","Sarocladium_agarici","Apiospora_chromolaenae","Fusarium_circinatum","Alternaria_alstroemeriae"),
+c("Fusarium_pseudoanthophilum","Aspergillus_fumigatus","Fusarium_arbusti/concentricum","Talaromyces_rufus","Penicillium_lanosocoeruleum","Microdochium_musae","Apiospora_chromolaenae","Neocosmospora_rubicola","Alternaria_alstroemeriae","Purpureocillium_lilacinum","Apiospora_chromolaenae","Sarocladium_strictum","Fusarium_arbusti/concentricum","Apiospora_paraphaeosperma","Fusarium_circinatum"),
+c("Microdochium_musae","Fusarium_pseudoanthophilum","Penicillium_lanosocoeruleum","Alternaria_alstroemeriae","Aspergillus_fumigatus","Talaromyces_rufus","Purpureocillium_lilacinum","Sarocladium_terricola","Neocosmospora_rubicola","Sarocladium_strictum","Fusarium_circinatum","Apiospora_chromolaenae","Sarocladium_agarici","Apiospora_paraphaeosperma","Fusarium_arbusti/concentricum"),
+c("Penicillium_lanosocoeruleum","Sarocladium_agarici","Fusarium_arbusti/concentricum","Microdochium_musae","Aspergillus_fumigatus","Purpureocillium_lilacinum","Neocosmospora_rubicola","Fusarium_circinatum","Sarocladium_strictum","Apiospora_paraphaeosperma","Apiospora_chromolaenae","Fusarium_pseudoanthophilum","Sarocladium_terricola","Fusarium_arbusti/concentricum","Alternaria_alstroemeriae"),
+c("Purpureocillium_lilacinum","Aspergillus_fumigatus","Sarocladium_agarici","Apiospora_chromolaenae","Fusarium_arbusti/concentricum","Fusarium_circinatum","Fusarium_pseudoanthophilum","Mucor_circinelloides","Apiospora_paraphaeosperma","Fusarium_arbusti/concentricum","Neocosmospora_rubicola","Sarocladium_terricola","Alternaria_alstroemeriae","Microdochium_musae","Sarocladium_strictum"),
+c("Sarocladium_agarici","Fusarium_arbusti/concentricum","Apiospora_paraphaeosperma","Fusarium_circinatum","Purpureocillium_lilacinum","Fusarium_arbusti/concentricum","Aspergillus_fumigatus","Penicillium_citrinum","Microdochium_musae","Sarocladium_strictum","Alternaria_alstroemeriae","Apiospora_chromolaenae","Penicillium_lanosocoeruleum","Mucor_circinelloides","Sarocladium_terricola"),
+c("Apiospora_paraphaeosperma","Aspergillus_fumigatus","Penicillium_lanosocoeruleum","Fusarium_pseudoanthophilum","Microdochium_musae","Alternaria_alstroemeriae","Apiospora_chromolaenae","Fusarium_arbusti/concentricum","Fusarium_circinatum","Neocosmospora_rubicola","Talaromyces_rufus","Sarocladium_agarici","Purpureocillium_lilacinum","Fusarium_arbusti/concentricum","Penicillium_citrinum"),
+c("Fusarium_pseudoanthophilum","Penicillium_citrinum","Purpureocillium_lilacinum","Fusarium_circinatum","Sarocladium_agarici","Apiospora_paraphaeosperma","Aspergillus_fumigatus","Penicillium_lanosocoeruleum","Fusarium_arbusti/concentricum","Neocosmospora_rubicola","Microdochium_musae","Sarocladium_terricola","Sarocladium_strictum","Alternaria_alstroemeriae","Mucor_circinelloides"),
+c("Neocosmospora_rubicola","Penicillium_citrinum","Sarocladium_agarici","Aspergillus_fumigatus","Penicillium_lanosocoeruleum","Alternaria_alstroemeriae","Fusarium_arbusti/concentricum","Fusarium_pseudoanthophilum","Fusarium_arbusti/concentricum","Talaromyces_rufus","Purpureocillium_lilacinum","Mucor_circinelloides","Apiospora_paraphaeosperma","Sarocladium_strictum","Fusarium_circinatum"),
+c("Myrmecridium_hydei","Alternaria_alstroemeriae","Apiospora_paraphaeosperma","Sarocladium_terricola","Mucor_circinelloides","Apiospora_chromolaenae","Fusarium_arbusti/concentricum","Microdochium_musae","Neocosmospora_rubicola","Penicillium_lanosocoeruleum","Penicillium_citrinum","Sarocladium_agarici","Aspergillus_fumigatus","Purpureocillium_lilacinum","Sarocladium_strictum"),
+c("Mucor_circinelloides","Apiospora_chromolaenae","Sarocladium_terricola","Alternaria_alstroemeriae","Sarocladium_strictum","Myrmecridium_hydei","Apiospora_paraphaeosperma","Penicillium_lanosocoeruleum","Talaromyces_rufus","Neocosmospora_rubicola","Fusarium_circinatum","Sarocladium_agarici","Aspergillus_fumigatus","Fusarium_pseudoanthophilum","Fusarium_arbusti/concentricum"),
+c("Sarocladium_agarici","Microdochium_musae","Sarocladium_terricola","Myrmecridium_hydei","Fusarium_circinatum","Fusarium_arbusti/concentricum","Alternaria_alstroemeriae","Fusarium_arbusti/concentricum","Apiospora_paraphaeosperma","Penicillium_citrinum","Aspergillus_fumigatus","Neocosmospora_rubicola","Aspergillus_fumigatus","Penicillium_lanosocoeruleum","Purpureocillium_lilacinum"),
+c("Fusarium_arbusti/concentricum","Sarocladium_terricola","Fusarium_circinatum","Myrmecridium_hydei","Microdochium_musae","Alternaria_alstroemeriae","Fusarium_arbusti/concentricum","Mucor_circinelloides","Purpureocillium_lilacinum","Sarocladium_agarici","Neocosmospora_rubicola","Penicillium_citrinum","Apiospora_chromolaenae","Aspergillus_fumigatus","Talaromyces_rufus"),
+c("Myrmecridium_hydei","Mucor_circinelloides","Purpureocillium_lilacinum","Alternaria_alstroemeriae","Penicillium_lanosocoeruleum","Fusarium_circinatum","Penicillium_citrinum","Fusarium_arbusti/concentricum","Fusarium_arbusti/concentricum","Neocosmospora_rubicola","Sarocladium_terricola","Aspergillus_fumigatus","Apiospora_paraphaeosperma","Sarocladium_agarici","Talaromyces_rufus"),
+c("Sarocladium_agarici","Purpureocillium_lilacinum","Fusarium_arbusti/concentricum","Fusarium_pseudoanthophilum","Fusarium_circinatum","Talaromyces_rufus","Apiospora_chromolaenae","Neocosmospora_rubicola","Apiospora_paraphaeosperma","Alternaria_alstroemeriae","Fusarium_arbusti/concentricum","Sarocladium_terricola","Mucor_circinelloides","Penicillium_lanosocoeruleum","Penicillium_citrinum")
+)))
+
+"Fusarium_arbusti/concentricum" %in% InocLs$InocLs[[2]]
+
+
+spe.samp.table <- as.data.frame(as(otu_table(ps.allF),"matrix"))
+colnames(spe.samp.table) <- as.data.frame(tax_table(ps.allF))$Species
+
+Inoc.Suc <- data.frame(NULL)
+for (i in 1:dim(spe.samp.table)[1])
+{
+  temp.row <- data.frame(Alltax = I(list(colnames(spe.samp.table)[spe.samp.table[i,]!=0])))
+  Inoc.Suc <- rbind(Inoc.Suc, temp.row)
+}
+
+Inoc.Suc$Treatment <- smdf.addspike$Treatment
+Inoc.Suc$Replicate <- smdf.addspike$Replicate
+Inoc.Suc$InocSuc <- NA
+
+for (i in 1:dim(Inoc.Suc)[1])
+{
+  temp.InocLs <- InocLs$InocLs[InocLs$Treatment == Inoc.Suc$Treatment[i] & InocLs$Replicate == Inoc.Suc$Replicate[i]][[1]] 
+  templs <- temp.InocLs %in% Inoc.Suc$Alltax[[i]] 
+  Inoc.Suc$InocSuc[i] <- I(list(temp.InocLs[templs]))
+}
+
+Inoc.Suc$SucN <- as.character(lapply(Inoc.Suc$InocSuc,length))
+Inoc.Suc$InocN <- c(rep(3,20),rep(8,20),rep(15,20),rep(1,20),rep(0,6))
+Inoc.Suc$AllN <- as.character(lapply(Inoc.Suc$Alltax,length))
+
+InocNot.P <- data.frame(NULL)
+for (i in 1:dim(spe.samp.table)[1])
+{
+  temp.df <- spe.samp.table[, colnames(spe.samp.table) %in% InEls]
+  temp.row <- data.frame(Ptax = I(list(colnames(temp.df)[temp.df[i,]!=0])))
+  InocNot.P <- rbind(InocNot.P, temp.row)
+}
+InocNot.P$Treatment <- smdf.addspike$Treatment
+InocNot.P$Replicate <- smdf.addspike$Replicate
+InocNot.P$InocSuc <- Inoc.Suc$InocSuc
+InocNot.P$PtaxN <- as.character(lapply(InocNot.P$Ptax,length))
+
+
+InocNot.P$NInocP <- NA
+for (i in 1:dim(InocNot.P)[1])
+{
+  InocNot.P$NInocP[i] <- I(list(InocNot.P$Ptax[[i]][!(InocNot.P$Ptax[[i]] %in% InocNot.P$InocSuc[[i]])]))
+}
+InocNot.P$NInocPN <- as.character(lapply(InocNot.P$NInocP,length))
+
+save.image("QShH_data.Rdata")
+
+Inoc.g.df <- cbind(Inoc.Suc, InocNot.P)
+Inoc.g.df <- Inoc.g.df[, c("Treatment", "SucN", "AllN", "PtaxN", "NInocPN")]
+write.csv(Inoc.g.df, "Inoc.g.df.csv")
+Inoc.g.df <- read.csv("Inoc.g.df.csv", header = T, row.names = 1)
+
+ggplot(Inoc.g.df, aes(x=Treatment, y=SpeciesNo., fill=Type)) + 
+    geom_boxplot() + 
+    lims(x = factor(treatlv, levels=treatlv))
+
+
+
+
+############### colonization analysis - QA  (Fig. 3c)
+spe.samp.log10.table <- as.data.frame(as(otu_table(ps.allF.log10),"matrix"))
+colnames(spe.samp.log10.table) <- as.data.frame(tax_table(ps.allF.log10))$Species
+
+
+ps.allF.log10.RA <- transform_sample_counts(ps.allF.log10, function(x){x / sum(x)}) # ra transforms
+
+spe.samp.log10.RA.table <- as.data.frame(as(otu_table(ps.allF.log10.RA),"matrix"))
+colnames(spe.samp.log10.RA.table) <- as.data.frame(tax_table(ps.allF.log10.RA))$Species
+
+Inoc.log10.ab <- spe.samp.log10.table[,colnames(spe.samp.log10.table) %in% InEls]
+Inoc.log10.RA <- spe.samp.log10.RA.table[,colnames(spe.samp.log10.RA.table) %in% InEls]
+
+Inoc.df <- as.data.frame(matrix(data=NA, nrow=0, ncol=14))
+colnames(Inoc.df) <- InEls
+for (i in 1:length(InEls))
+{
+  for (j in 1:dim(InocLs)[1])
+  {
+    Inoc.df[j,InEls[i]] <- InEls[i] %in% InocLs$InocLs[[j]]
+  }
+}
+Inoc.df <- cbind(InocLs, Inoc.df)
+
+Inoc.df <- Inoc.df[c("21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", 
+                    "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", 
+                    "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", 
+                    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"),]
+
+Inoc.df[81:86,c("Treatment","Replicate")] <- smdf.addspike[81:86,c("Treatment","Replicate")]
+Inoc.df[81:86,"InocLs"] <- NA
+Inoc.df[81:86,4:17] <- FALSE
+
+Inoc.log10.ab <- round(Inoc.log10.ab, digits=2)
+Inoc.log10.RA <- round(100*Inoc.log10.RA, digits=4)
+
+Inoc.log10.ab[Inoc.df$Treatment == "DL3" & Inoc.df[,"Sarocladium_agarici"],"Sarocladium_agarici"]
+Inoc.log10.ab[Inoc.df$Treatment == "DL3" & !Inoc.df[,"Sarocladium_agarici"],"Sarocladium_agarici"]
+
+gls.all14.Inoc.log10.ab.boxplot <- list(NULL)
+for (i in 1:length(InEls))
+{
+    temp.Inoc <- data.frame(value = Inoc.log10.ab[Inoc.df[,InEls[i]],InEls[i]], group = "Inoculated")
+    temp.NotInoc <- data.frame(value = Inoc.log10.ab[!Inoc.df[,InEls[i]],InEls[i]], group = "Not inoculated")
+    temp.df <- rbind(temp.Inoc, temp.NotInoc)
+    temp.df <- temp.df[temp.df$value!=0,]
+    gls.all14.Inoc.log10.ab.boxplot[[i]] <- 
+    ggplot(data = temp.df, aes(x = group, y = value)) +
+      geom_boxplot() + 
+      labs(title="",x=InEls[i], y = "log10 abundance")
+}
+
+ggarrange(
+gls.all14.Inoc.log10.ab.boxplot[[1]],
+gls.all14.Inoc.log10.ab.boxplot[[3]],
+gls.all14.Inoc.log10.ab.boxplot[[4]],
+gls.all14.Inoc.log10.ab.boxplot[[5]],
+gls.all14.Inoc.log10.ab.boxplot[[7]],
+gls.all14.Inoc.log10.ab.boxplot[[8]],
+gls.all14.Inoc.log10.ab.boxplot[[9]],
+gls.all14.Inoc.log10.ab.boxplot[[10]],
+gls.all14.Inoc.log10.ab.boxplot[[11]],
+gls.all14.Inoc.log10.ab.boxplot[[12]],
+gls.all14.Inoc.log10.ab.boxplot[[13]],
+gls.all14.Inoc.log10.ab.boxplot[[14]],
+ncol = 4, nrow = 3)
+
+
+# wilcox.test for boxplots
+
+wt.all14.Inoc.log10.ab <- matrix(
+  NA_real_,
+  nrow = length(InEls),
+  ncol = 1)
+rownames(wt.all14.Inoc.log10.ab) <- InEls
+colnames(wt.all14.Inoc.log10.ab) <- "p.value"
+
+for (i in seq_along(InEls)) {
+    cat("Now running: i =", i, 
+      "species =", InEls[i], "\n")
+    temp.Inoc <- data.frame(value = Inoc.log10.ab[Inoc.df[,InEls[i]],InEls[i]], group = "Inoculated")
+    temp.NotInoc <- data.frame(value = Inoc.log10.ab[!Inoc.df[,InEls[i]],InEls[i]], group = "Not inoculated")
+    temp.df <- rbind(temp.Inoc, temp.NotInoc)
+    # temp.df <- temp.df[temp.df$value!=0,]
+    # 去除 NA，避免检验报错
+    temp.df <- temp.df[!is.na(temp.df$value) & !is.na(temp.df$group), ]
+    # 确保两组都有数据
+    if (length(unique(temp.df$group)) == 2 && all(table(temp.df$group) > 0)) {
+      wt.all14.Inoc.log10.ab[i,] <- wilcox.test(
+        value ~ group,
+        data = temp.df,
+        exact = FALSE
+      )$p.value
+    } else {
+      wt.all14.Inoc.log10.ab[i,] <- NA_real_
+    }}
+
+
+################ the RA and ab change of successfully colonized endophytes Fig. 3b
+
+sum(grepl("Talaromyces_rufus", as.matrix(InocLs)))
+sum(grepl(InocSucRatio$tax, as.matrix(InocLs)))
+
+InocSucRatio <- data.frame(tax = InEls)
+
+InocSucRatio$Inoc <- NA
+for (i in 1:length(InEls)){InocSucRatio$Inoc[i] <- sum(grepl(InEls[i], as.matrix(InocLs)))}
+InocSucRatio$NotInoc <- 86-InocSucRatio$Inoc
+InocSucRatio$InocSuc <- NA
+InocSucRatio$NotInocSuc <- NA
+for (i in 1:length(InEls))
+{
+    temp.Inoc <- data.frame(value = Inoc.log10.ab[Inoc.df[,InEls[i]],InEls[i]], group = "Inoculated")
+    temp.NotInoc <- data.frame(value = Inoc.log10.ab[!Inoc.df[,InEls[i]],InEls[i]], group = "Not inoculated")
+    temp.df <- rbind(temp.Inoc, temp.NotInoc)
+    temp.df <- temp.df[temp.df$value!=0,]
+    InocSucRatio$InocSuc[i] <- sum(temp.df$group=="Inoculated")
+    InocSucRatio$NotInocSuc[i] <- sum(temp.df$group=="Not inoculated")
+}
+
+InocSucRatio$RatioSuc <- InocSucRatio$InocSuc/InocSucRatio$Inoc
+InocSucRatio$RatioBackgrd <- InocSucRatio$NotInocSuc/InocSucRatio$NotInoc
+
+# normal distribution?
+shapiro.test(InocSucRatio$RatioSuc - InocSucRatio$RatioBackgrd)
+# W = 0.96722, p-value = 0.8375
+
+t.test(InocSucRatio$RatioBackgrd, InocSucRatio$RatioSuc, paired = TRUE)
+# Paired t-test
+# t = -1.6467, df = 13, p-value = 0.1236
+
+InocPvalue <- data.frame(tax = InEls)
+InocPvalue$P <- NA
+for (i in 1:length(InEls))
+{
+    temp.Inoc <- data.frame(value = Inoc.log10.ab[Inoc.df[,InEls[i]],InEls[i]], group = "Inoculated")
+    temp.NotInoc <- data.frame(value = Inoc.log10.ab[!Inoc.df[,InEls[i]],InEls[i]], group = "Not inoculated")
+    temp.df <- rbind(temp.Inoc, temp.NotInoc)
+    temp.df <- temp.df[temp.df$value!=0,]
+
+    if(sum(temp.df$group=="Inoculated")<2|sum(temp.df$group=="Not inoculated")<2)
+    {
+      next
+    }else{
+      shapiro.p <- shapiro.test(temp.df[temp.df$group=="Inoculated","value"] - temp.df[temp.df$group=="Not inoculated","value"])$p.value
+      if(shapiro.p > 0.05)
+      {
+        temp.p <- t.test(temp.df[temp.df$group=="Not inoculated","value"], temp.df[temp.df$group=="Inoculated","value"])$p.value
+      }else{
+        temp.p <- wilcox.test(temp.df[temp.df$group=="Not inoculated","value"], temp.df[temp.df$group=="Inoculated","value"])$p.value
+      }
+      InocPvalue$P[i] <- temp.p
+    }
+}
+
+InoAb.t.test <- function(inputps, inputInEls)
+{
+  tempdf <- as.data.frame(as(otu_table(inputps),"matrix"))
+  colnames(tempdf) <- as.data.frame(tax_table(inputps))[,dim(tax_table(inputps))[2]]
+  tempsmdf <- sample_data(smdfq2)
+  results<-matrix(nrow=0,ncol=8)
+
+  for (i in 1:length(inputInEls))
+  {
+    tempInoE <- tempdf[tempsmdf[,inputInEls[i]]==1,inputInEls[i]]
+    tempOE <- tempdf[tempsmdf[,inputInEls[i]]==0,inputInEls[i]]
+    tempOE <- tempOE[tempOE!=0]
+
+    if(length(tempInoE)>1&length(tempOE)>1)
+        {
+            tempt.test <- t.test(tempInoE,tempOE)
+            new.row <- c(tempt.test$statistic, tempt.test$parameter, tempt.test$p.value, tempt.test$stderr, 
+                length(tempInoE), tempt.test$estimate[1], length(tempOE), tempt.test$estimate[2])
+        }
+        else
+        {
+            new.row <- c("NA","NA","NA","NA","NA","NA","NA","NA")
+        }
+    results<-rbind(results,new.row)
+  }
+  colnames(results)<-c("t","df","p","stderr","NInoE","MInoE","NOE","MOE")
+  rownames(results)<-inputInEls
+  results <- as.data.frame(results)
+  results
+}
+
+InoAb.t.test.allFq <- InoAb.t.test(allFq.ps,InEls)
+InoAb.t.test.allFq$MInoE > InoAb.t.test.allFq$MOE
+
+allF.RA.ps <- transform_sample_counts(allFq.ps, function(x){x / sum(x)})
+
+
+InoAb.t.test.allF.RA <- InoAb.t.test(allF.RA.ps,InEls)
+InoAb.t.test.allF.RA$MInoE > InoAb.t.test.allF.RA$MOE
+
+
+################ Fig. S3
+
+for (i in 1:length(InEls))
+{
+  gls <- list(NULL)
+  all.values <- c()   
+  for (j in 1:4)
+  {
+    temp.Inoc <- data.frame(value = Inoc.log10.ab[Inoc.df$Treatment == treatlv[j+2] & Inoc.df[,InEls[i]],InEls[i]], group = "Inoculated")
+    if (any(Inoc.df$Treatment == treatlv[j+2] & !Inoc.df[,InEls[i]]))
+    {temp.NotInoc <- data.frame(value = Inoc.log10.ab[Inoc.df$Treatment == treatlv[j+2] & !Inoc.df[,InEls[i]],InEls[i]], group = "Not inoculated")
+    } else {
+      temp.NotInoc <- data.frame(NULL)}
+    all.values <- c(all.values, temp.Inoc$value, temp.NotInoc$value)
+    if (dim(temp.NotInoc)[1]>dim(temp.Inoc)[1])
+    {
+      gls[[j]] <- 
+      ggplot() +
+        geom_jitter(data = temp.NotInoc, aes(x = 1, y = value),
+                    color = colL[i], size = 3, width = 0.2, height = 0) +
+        geom_jitter(data = temp.Inoc, aes(x = 1, y = value),
+                    color = colD[i], size = 3, width = 0.2, height = 0) +
+        scale_x_continuous(breaks = NULL) +
+        labs(x = NULL, y = "Log10 abundance") +
+        theme_minimal()
+    } else {
+      if (dim(temp.NotInoc)[1]>0){
+      gls[[j]] <- 
+      ggplot() +
+        geom_jitter(data = temp.Inoc, aes(x = 1, y = value),
+                    color = colD[i], size = 3, width = 0.2, height = 0) +
+        geom_jitter(data = temp.NotInoc, aes(x = 1, y = value),
+                    color = colL[i], size = 3, width = 0.2, height = 0) +
+        scale_x_continuous(breaks = NULL) +
+        labs(x = NULL, y = "Log10 abundance") +
+        theme_minimal()
+      } else {
+      gls[[j]] <- 
+      ggplot() +
+        geom_jitter(data = temp.Inoc, aes(x = 1, y = value),
+                    color = colD[i], size = 3, width = 0.2, height = 0) +
+        scale_x_continuous(breaks = NULL) +
+        labs(x = NULL, y = "Log10 abundance") +
+        theme_minimal()
+      }
+    }
+  }
+  all.values <- all.values[is.finite(all.values)]
+  if (length(all.values) > 0) {
+    y.max <- max(all.values, na.rm = TRUE)
+    y.pad <- y.max * 0.05
+    if (y.pad == 0) {
+      y.pad <- 0.2
+    }
+    y.lim <- c(0, y.max + y.pad)
+  } else {
+    y.lim <- c(0, 1)
+  }
+  for (j in 1:4) {
+    gls[[j]] <- gls[[j]] + coord_cartesian(ylim = y.lim)
+  }
+  ggarrange(
+    gls[[1]],
+    gls[[2]],
+    gls[[3]],
+    gls[[4]],
+    ncol = 4, nrow = 1)
+}
+
+# wilcox.test for all DLs
+
+wt.Inoc.log10.ab <- matrix(
+  NA_real_,
+  nrow = length(InEls),
+  ncol = 4
+)
+rownames(wt.Inoc.log10.ab) <- InEls
+colnames(wt.Inoc.log10.ab) <- paste0("DL", 1:4)
+
+for (i in seq_along(InEls)) {
+  
+  for (j in 1:4) {
+    temp.Inoc <- data.frame(value = Inoc.log10.ab[Inoc.df$Treatment == treatlv[j+2] & Inoc.df[,InEls[i]],InEls[i]], group = "Inoculated")
+    if (any(Inoc.df$Treatment == treatlv[j+2] & !Inoc.df[,InEls[i]]))
+    {temp.NotInoc <- data.frame(value = Inoc.log10.ab[Inoc.df$Treatment == treatlv[j+2] & !Inoc.df[,InEls[i]],InEls[i]], group = "Not inoculated")
+    } else {
+    temp.NotInoc <- data.frame(NULL)}
+    wt.df <- rbind(temp.Inoc, temp.NotInoc)
+    # remove NA
+    wt.df <- wt.df[!is.na(wt.df$value) & !is.na(wt.df$group), ]
+    # make sure values exist in both groups
+    if (length(unique(wt.df$group)) == 2 && all(table(wt.df$group) > 0)) {
+      wt.Inoc.log10.ab[i, j] <- wilcox.test(
+        value ~ group,
+        data = wt.df,
+        exact = FALSE
+      )$p.value
+    } else {
+      wt.Inoc.log10.ab[i, j] <- NA_real_
+    }}}
